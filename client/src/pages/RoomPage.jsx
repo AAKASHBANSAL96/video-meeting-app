@@ -29,7 +29,7 @@ import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
 import PushPinRoundedIcon from "@mui/icons-material/PushPinRounded";
 import RadioButtonCheckedRoundedIcon from "@mui/icons-material/RadioButtonCheckedRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import SideNavigationRoundedIcon from "@mui/icons-material/SideNavigationRounded";
+import ViewSidebarRoundedIcon from "@mui/icons-material/ViewSidebarRounded";
 import VideocamOffRoundedIcon from "@mui/icons-material/VideocamOffRounded";
 import VideocamRoundedIcon from "@mui/icons-material/VideocamRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
@@ -223,7 +223,7 @@ function RoomPage() {
             },
           ]);
         });
-      } catch (error) {
+      } catch (_error) {
         if (!mounted) {
           return;
         }
@@ -427,18 +427,18 @@ function RoomPage() {
     <Box
       sx={{
         height: "100vh",
-        p: { xs: 1.5, md: 2.5 },
+        p: { xs: 1.25, md: 1.75 },
         overflow: "hidden",
         background:
           "radial-gradient(circle at top left, rgba(42,157,143,0.18), transparent 18%), radial-gradient(circle at bottom right, rgba(217,93,57,0.18), transparent 22%), linear-gradient(180deg, #07111e 0%, #0f1d31 48%, #0f172a 100%)",
       }}
     >
-      <Stack spacing={2} sx={{ height: "100%", minHeight: 0 }}>
+      <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
         <Stack
           direction={{ xs: "column", lg: "row" }}
           justifyContent="space-between"
           alignItems={{ xs: "stretch", lg: "center" }}
-          spacing={2}
+          spacing={1.25}
           sx={{
             px: 1.25,
             py: 1,
@@ -449,19 +449,17 @@ function RoomPage() {
             backdropFilter: "blur(12px)",
           }}
         >
-          <Stack spacing={0.5}>
+          <Stack spacing={0.4}>
             <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.68)", textTransform: "uppercase", letterSpacing: "0.12em" }}>
               Meeting Room
             </Typography>
             <Typography variant="body2" sx={{ color: "white", fontWeight: 700, fontSize: "0.92rem" }}>
               {roomId}
             </Typography>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} alignItems={{ xs: "flex-start", sm: "center" }}>
-              <Chip size="small" label={meetingName} sx={{ color: "white", bgcolor: "rgba(255,255,255,0.10)" }} />
-            </Stack>
           </Stack>
 
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={0.9}>
+            <Chip size="small" label={meetingName} sx={{ color: "white", bgcolor: "rgba(255,255,255,0.10)" }} />
             <Button
               variant="outlined"
               color="inherit"
@@ -501,7 +499,7 @@ function RoomPage() {
           </Alert>
         ) : null}
 
-        <Stack spacing={2} sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+        <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           {pinnedParticipant ? (
             <Box sx={{ flex: { xs: "0 0 44%", md: "0 0 48%" }, minHeight: 0 }}>
               <VideoTile participant={pinnedParticipant} isPinned onPin={() => setPinnedId("")} />
@@ -513,7 +511,7 @@ function RoomPage() {
               flex: 1,
               minHeight: 0,
               display: "grid",
-              gap: 2,
+              gap: 1.5,
               gridTemplateColumns: {
                 xs: "repeat(1, minmax(0, 1fr))",
                 sm: "repeat(2, minmax(0, 1fr))",
@@ -535,7 +533,7 @@ function RoomPage() {
         <Stack
           direction={{ xs: "column", md: "row" }}
           justifyContent="space-between"
-          spacing={2}
+          spacing={1.25}
           sx={{
             px: 1.25,
             py: 1,
@@ -590,7 +588,7 @@ function RoomPage() {
             <Button
               variant="outlined"
               color="inherit"
-              startIcon={<SideNavigationRoundedIcon />}
+              startIcon={<ViewSidebarRoundedIcon />}
               onClick={handleOpenParticipants}
               size="small"
               sx={{ minHeight: 38, color: "white", borderColor: "rgba(255,255,255,0.18)" }}
@@ -623,38 +621,93 @@ function RoomPage() {
         >
           <Stack spacing={2}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="h5">Participants</Typography>
-              <Chip label={`${enrichedParticipants.length} live`} color="secondary" />
+              <Stack direction="row" spacing={1}>
+                <Button size="small" variant={sidePanelMode === "participants" ? "contained" : "outlined"} onClick={() => setSidePanelMode("participants")}>
+                  Participants
+                </Button>
+                <Button size="small" variant={sidePanelMode === "chat" ? "contained" : "outlined"} onClick={() => setSidePanelMode("chat")}>
+                  Chat
+                </Button>
+              </Stack>
+              <Chip label={sidePanelMode === "participants" ? `${enrichedParticipants.length} live` : `${messages.length} msgs`} color="secondary" size="small" />
             </Stack>
             <Divider />
-            <List disablePadding>
-              {enrichedParticipants.map((participant) => (
-                <ListItem
-                  key={participant.id}
-                  secondaryAction={
-                    <IconButton edge="end" onClick={() => setPinnedId(participant.id)}>
-                      <PushPinRoundedIcon color={participant.id === pinnedId ? "primary" : "inherit"} />
-                    </IconButton>
-                  }
-                  sx={{
-                    mb: 1,
-                    borderRadius: 3,
-                    bgcolor: "rgba(255,255,255,0.72)",
-                    border: "1px solid rgba(15,23,42,0.08)",
-                  }}
-                >
-                  <ListItemAvatar>
-                    <Avatar sx={{ bgcolor: participant.videoEnabled ? "secondary.main" : "primary.main" }}>
-                      {getInitials(participant.name)}
-                    </Avatar>
-                  </ListItemAvatar>
-                  <ListItemText
-                    primary={`${participant.name}${participant.isSelf ? " (You)" : ""}`}
-                    secondary={`${participant.audioEnabled ? "Mic on" : "Muted"} • ${participant.videoEnabled ? "Camera on" : "Camera off"}`}
+            {sidePanelMode === "participants" ? (
+              <List disablePadding>
+                {enrichedParticipants.map((participant) => (
+                  <ListItem
+                    key={participant.id}
+                    secondaryAction={
+                      <IconButton edge="end" onClick={() => setPinnedId(participant.id)}>
+                        <PushPinRoundedIcon color={participant.id === pinnedId ? "primary" : "inherit"} />
+                      </IconButton>
+                    }
+                    sx={{
+                      mb: 1,
+                      borderRadius: 3,
+                      bgcolor: "rgba(255,255,255,0.72)",
+                      border: "1px solid rgba(15,23,42,0.08)",
+                    }}
+                  >
+                    <ListItemAvatar>
+                      <Avatar sx={{ bgcolor: participant.videoEnabled ? "secondary.main" : "primary.main" }}>
+                        {getInitials(participant.name)}
+                      </Avatar>
+                    </ListItemAvatar>
+                    <ListItemText
+                      primary={`${participant.name}${participant.isSelf ? " (You)" : ""}`}
+                      secondary={`${participant.audioEnabled ? "Mic on" : "Muted"} • ${participant.videoEnabled ? "Camera on" : "Camera off"}`}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            ) : (
+              <Stack spacing={1.5} sx={{ minHeight: 0, height: "calc(100vh - 160px)" }}>
+                <Stack spacing={1} sx={{ flex: 1, overflowY: "auto", pr: 0.5 }}>
+                  {messages.length === 0 ? (
+                    <Alert severity="info" sx={{ borderRadius: 3 }}>
+                      Chat is ready. Send a message to everyone in this room.
+                    </Alert>
+                  ) : (
+                    messages.map((message) => (
+                      <Box
+                        key={message.id}
+                        sx={{
+                          alignSelf: message.isSelf ? "flex-end" : "flex-start",
+                          maxWidth: "85%",
+                          p: 1.25,
+                          borderRadius: 3,
+                          bgcolor: message.isSelf ? "rgba(42,157,143,0.16)" : "rgba(255,255,255,0.72)",
+                          border: "1px solid rgba(15,23,42,0.08)",
+                        }}
+                      >
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: "text.secondary" }}>
+                          {message.senderName}
+                        </Typography>
+                        <Typography variant="body2">{message.text}</Typography>
+                      </Box>
+                    ))
+                  )}
+                </Stack>
+                <Stack direction="row" spacing={1} sx={{ p: 1, borderRadius: 3, bgcolor: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)" }}>
+                  <InputBase
+                    value={chatInput}
+                    onChange={(event) => setChatInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        handleSendMessage();
+                      }
+                    }}
+                    placeholder="Type a message"
+                    sx={{ flex: 1 }}
                   />
-                </ListItem>
-              ))}
-            </List>
+                  <IconButton color="primary" onClick={handleSendMessage}>
+                    <SendRoundedIcon />
+                  </IconButton>
+                </Stack>
+              </Stack>
+            )}
           </Stack>
         </Box>
       </Drawer>
