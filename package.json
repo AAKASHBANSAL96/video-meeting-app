@@ -1,24 +1,39 @@
 {
-  "name": "zoom-clone",
-  "version": "1.0.0",
-  "description": "Zoom clone using node js",
+  "name": "zoom-meet",
+  "version": "2.0.0",
+  "description": "Video meeting app with React, Redux, MUI, Express, MongoDB and Google OAuth",
   "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "nodemon server.js"
+    "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "server": "nodemon server.js",
+    "client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "node server.js"
   },
   "keywords": [
-    "zoom"
+    "video",
+    "meet",
+    "react",
+    "redux",
+    "mongodb"
   ],
   "author": "Aakash Bansal",
   "license": "ISC",
   "dependencies": {
-    "ejs": "^3.1.5",
-    "express": "^4.17.1",
-    "firebase": "^9.1.0",
-    "nodemon": "^2.0.4",
-    "peer": "^0.5.3",
-    "socket.io": "^2.3.0",
-    "uuid": "^8.3.0"
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "passport": "^0.7.0",
+    "passport-google-oauth20": "^2.0.0",
+    "peer": "^1.0.2",
+    "socket.io": "^4.8.1",
+    "uuid": "^11.1.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "nodemon": "^3.1.9"
   }
 }
