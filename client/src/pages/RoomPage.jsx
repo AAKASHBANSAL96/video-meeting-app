@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -26,7 +27,6 @@ import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import MicOffRoundedIcon from "@mui/icons-material/MicOffRounded";
 import MicRoundedIcon from "@mui/icons-material/MicRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
-import PushPinRoundedIcon from "@mui/icons-material/PushPinRounded";
 import RadioButtonCheckedRoundedIcon from "@mui/icons-material/RadioButtonCheckedRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import ViewSidebarRoundedIcon from "@mui/icons-material/ViewSidebarRounded";
@@ -38,6 +38,7 @@ import { io } from "socket.io-client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 
+import { getMeetingRequest } from "../api/authApi";
 import VideoTile from "../components/meeting/VideoTile";
 
 function getInitials(name = "") {
@@ -54,6 +55,17 @@ function getInitials(name = "") {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+function formatDateTime(value) {
+  if (!value) {
+    return "Not set";
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
 function RoomPage() {
   const { roomId } = useParams();
   const navigate = useNavigate();
@@ -63,7 +75,6 @@ function RoomPage() {
   const [peerId, setPeerId] = useState("");
   const [participants, setParticipants] = useState([]);
   const [participantStreams, setParticipantStreams] = useState({});
-  const [pinnedId, setPinnedId] = useState("");
   const [isMicEnabled, setIsMicEnabled] = useState(true);
   const [isCameraEnabled, setIsCameraEnabled] = useState(true);
   const [permissionError, setPermissionError] = useState("");
@@ -73,6 +84,9 @@ function RoomPage() {
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
   const [isRecording, setIsRecording] = useState(false);
+  const [meeting, setMeeting] = useState(null);
+  const [meetingError, setMeetingError] = useState("");
+  const [isVerifyingMeeting, setIsVerifyingMeeting] = useState(true);
 
   const socketRef = useRef(null);
   const peerRef = useRef(null);
@@ -82,7 +96,8 @@ function RoomPage() {
   const mediaRecorderRef = useRef(null);
   const recordingStreamRef = useRef(null);
 
-  const rawServerUrl = import.meta.env.VITE_SERVER_URL || window.location.origin;
+  const defaultServerUrl = window.location.port === "5173" ? "http://localhost:3030" : window.location.origin;
+  const rawServerUrl = import.meta.env.VITE_SERVER_URL || defaultServerUrl;
   const serverUrl = new URL(rawServerUrl);
   const meetingName = user?.name || "Guest User";
 
@@ -91,6 +106,17 @@ function RoomPage() {
 
     const setupMeeting = async () => {
       try {
+        setIsVerifyingMeeting(true);
+        setMeetingError("");
+        const meetingResponse = await getMeetingRequest(roomId);
+
+        if (!mounted) {
+          return;
+        }
+
+        setMeeting(meetingResponse.data.meeting);
+        setIsVerifyingMeeting(false);
+
         const stream = await navigator.mediaDevices.getUserMedia({
           video: true,
           audio: true,
@@ -107,7 +133,9 @@ function RoomPage() {
         setIsCameraEnabled(Boolean(stream.getVideoTracks()[0]?.enabled));
 
         const socket = io(serverUrl.origin, {
-          transports: ["websocket", "polling"],
+          path: "/socket.io",
+          transports: ["polling"],
+          upgrade: false,
         });
 
         const peer = new Peer(undefined, {
@@ -120,47 +148,16 @@ function RoomPage() {
         socketRef.current = socket;
         peerRef.current = peer;
 
-        peer.on("open", (openedPeerId) => {
-          if (!mounted) {
-            return;
-          }
-
-          setPeerId(openedPeerId);
-          setPinnedId((current) => current || openedPeerId);
-          socket.emit("join-room", roomId, openedPeerId, meetingName);
-        });
-
-        peer.on("call", (call) => {
-          call.answer(stream);
-          callsRef.current[call.peer] = call;
-
-          call.on("stream", (remoteStream) => {
-            setParticipantStreams((current) => ({
-              ...current,
-              [call.peer]: remoteStream,
-            }));
+        const removeCall = (remotePeerId) => {
+          setParticipantStreams((current) => {
+            const next = { ...current };
+            delete next[remotePeerId];
+            return next;
           });
+          delete callsRef.current[remotePeerId];
+        };
 
-          call.on("close", () => {
-            setParticipantStreams((current) => {
-              const next = { ...current };
-              delete next[call.peer];
-              return next;
-            });
-            delete callsRef.current[call.peer];
-          });
-        });
-
-        socket.on("user-connected", (remotePeerId) => {
-          if (!peerRef.current || !localStreamRef.current || callsRef.current[remotePeerId]) {
-            return;
-          }
-
-          const call = peerRef.current.call(remotePeerId, localStreamRef.current);
-          if (!call) {
-            return;
-          }
-
+        const trackCall = (remotePeerId, call) => {
           callsRef.current[remotePeerId] = call;
 
           call.on("stream", (remoteStream) => {
@@ -171,23 +168,60 @@ function RoomPage() {
           });
 
           call.on("close", () => {
-            setParticipantStreams((current) => {
-              const next = { ...current };
-              delete next[remotePeerId];
-              return next;
-            });
-            delete callsRef.current[remotePeerId];
+            removeCall(remotePeerId);
           });
+
+          call.on("error", () => {
+            removeCall(remotePeerId);
+          });
+        };
+
+        const callRemotePeer = (remotePeerId) => {
+          if (!remotePeerId || remotePeerId === peer.id || callsRef.current[remotePeerId]) {
+            return;
+          }
+
+          const call = peer.call(remotePeerId, stream);
+          if (!call) {
+            return;
+          }
+
+          trackCall(remotePeerId, call);
+        };
+
+        const callMissingRemotePeers = (nextParticipants) => {
+          if (!peer.id) {
+            return;
+          }
+
+          nextParticipants.forEach((participant) => {
+            if (peer.id > participant.id) {
+              callRemotePeer(participant.id);
+            }
+          });
+        };
+
+        peer.on("open", (openedPeerId) => {
+          if (!mounted) {
+            return;
+          }
+
+          setPeerId(openedPeerId);
+          socket.emit("join-room", roomId, openedPeerId, meetingName);
+        });
+
+        peer.on("call", (call) => {
+          call.answer(stream);
+          trackCall(call.peer, call);
         });
 
         socket.on("user-disconnected", (remotePeerId) => {
           callsRef.current[remotePeerId]?.close();
+          removeCall(remotePeerId);
+        });
 
-          setParticipantStreams((current) => {
-            const next = { ...current };
-            delete next[remotePeerId];
-            return next;
-          });
+        socket.on("meeting-invalid", (payload) => {
+          setMeetingError(payload?.message || "Meeting ID is not valid.");
         });
 
         socket.on("participants", (nextParticipants) => {
@@ -196,15 +230,16 @@ function RoomPage() {
           }
 
           setParticipants(nextParticipants);
-
-          setPinnedId((currentPinnedId) => {
-            if (!currentPinnedId) {
-              return nextParticipants[0]?.id || "";
-            }
-
-            const stillExists = nextParticipants.some((participant) => participant.id === currentPinnedId);
-            return stillExists ? currentPinnedId : nextParticipants[0]?.id || "";
-          });
+          setMeeting((currentMeeting) =>
+            currentMeeting
+              ? {
+                  ...currentMeeting,
+                  liveParticipantCount: nextParticipants.length,
+                  participantCount: Math.max(currentMeeting.participantCount || 0, nextParticipants.length),
+                }
+              : currentMeeting
+          );
+          callMissingRemotePeers(nextParticipants);
         });
 
         socket.on("message", (message, senderPeerId, senderName) => {
@@ -228,7 +263,11 @@ function RoomPage() {
           return;
         }
 
-        setPermissionError("Camera or microphone access was blocked. Allow permissions to join the meeting room.");
+        setIsVerifyingMeeting(false);
+        setMeetingError(_error.response?.data?.message || "");
+        if (!_error.response) {
+          setPermissionError("Camera or microphone access was blocked. Allow permissions to join the meeting room.");
+        }
       }
     };
 
@@ -281,17 +320,17 @@ function RoomPage() {
     const mappedParticipants = participants.map((participant) => ({
       id: participant.id,
       name: participant.name,
-      audioEnabled: participant.audio !== false,
-      videoEnabled: participant.video !== false,
+      audioEnabled: participant.id === peerId ? isMicEnabled : participant.audio !== false,
+      videoEnabled: participant.id === peerId ? isCameraEnabled : participant.video !== false,
       isSelf: participant.id === peerId,
       stream: participant.id === peerId ? localStream : participantStreams[participant.id] || null,
     }));
 
     const hasSelfParticipant = mappedParticipants.some((participant) => participant.id === peerId);
 
-    if (peerId && localStream && !hasSelfParticipant) {
+    if (localStream && (!peerId || !hasSelfParticipant)) {
       mappedParticipants.unshift({
-        id: peerId,
+        id: peerId || "local-preview",
         name: meetingName,
         audioEnabled: isMicEnabled,
         videoEnabled: isCameraEnabled,
@@ -303,10 +342,11 @@ function RoomPage() {
     return mappedParticipants;
   }, [isCameraEnabled, isMicEnabled, localStream, meetingName, participantStreams, participants, peerId]);
 
-  const pinnedParticipant = enrichedParticipants.find((participant) => participant.id === pinnedId) || null;
-  const gridParticipants = pinnedParticipant
-    ? enrichedParticipants.filter((participant) => participant.id !== pinnedParticipant.id)
-    : enrichedParticipants;
+  const participantCount = Math.max(enrichedParticipants.length, 1);
+  const smallGridColumns = Math.min(participantCount, 2);
+  const mediumGridColumns = Math.min(participantCount, 3);
+  const largeGridColumns = Math.min(participantCount, 4);
+  const storedParticipantCount = meeting?.participantCount || 0;
 
   const handleToggleMic = () => {
     const audioTrack = localStreamRef.current?.getAudioTracks()[0];
@@ -423,6 +463,48 @@ function RoomPage() {
     navigate("/", { replace: true });
   };
 
+  if (isVerifyingMeeting) {
+    return (
+      <Box
+        sx={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          background: "linear-gradient(180deg, #07111e 0%, #0f172a 100%)",
+          color: "white",
+        }}
+      >
+        <Stack spacing={2} alignItems="center">
+          <CircularProgress color="secondary" />
+          <Typography variant="h6">Verifying meeting ID</Typography>
+        </Stack>
+      </Box>
+    );
+  }
+
+  if (meetingError && !localStream) {
+    return (
+      <Box
+        sx={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          p: 2,
+          background: "linear-gradient(180deg, #07111e 0%, #0f172a 100%)",
+        }}
+      >
+        <Stack spacing={2} sx={{ width: "min(520px, 100%)" }}>
+          <Alert severity="error" sx={{ borderRadius: 3 }}>
+            {meetingError || "Meeting ID is not valid."}
+          </Alert>
+          <Button variant="contained" onClick={() => navigate("/", { replace: true })}>
+            Back to home
+          </Button>
+        </Stack>
+      </Box>
+    );
+  }
+
   return (
     <Box
       sx={{
@@ -451,11 +533,20 @@ function RoomPage() {
         >
           <Stack spacing={0.4}>
             <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.68)", textTransform: "uppercase", letterSpacing: "0.12em" }}>
-              Meeting Room
+              {meeting?.title || "Meeting Room"}
             </Typography>
             <Typography variant="body2" sx={{ color: "white", fontWeight: 700, fontSize: "0.92rem" }}>
               {roomId}
             </Typography>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ color: "rgba(255,255,255,0.72)" }}>
+              <Typography variant="caption">By {meeting?.createdBy?.name || "Unknown"}</Typography>
+              <Typography variant="caption">
+                {formatDateTime(meeting?.startTime)} to {formatDateTime(meeting?.endTime)}
+              </Typography>
+              <Typography variant="caption">
+                {enrichedParticipants.length} live / {storedParticipantCount} total participants
+              </Typography>
+            </Stack>
           </Stack>
 
           <Stack direction={{ xs: "column", sm: "row" }} spacing={0.9}>
@@ -499,36 +590,38 @@ function RoomPage() {
           </Alert>
         ) : null}
 
-        <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-          {pinnedParticipant ? (
-            <Box sx={{ flex: { xs: "0 0 44%", md: "0 0 48%" }, minHeight: 0 }}>
-              <VideoTile participant={pinnedParticipant} isPinned onPin={() => setPinnedId("")} />
-            </Box>
-          ) : null}
+        {meetingError ? (
+          <Alert severity="error" sx={{ borderRadius: 4 }}>
+            {meetingError}
+          </Alert>
+        ) : null}
 
+        <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <Box
             sx={{
-              flex: 1,
+              height: "100%",
               minHeight: 0,
               display: "grid",
               gap: 1.5,
               gridTemplateColumns: {
                 xs: "repeat(1, minmax(0, 1fr))",
-                sm: "repeat(2, minmax(0, 1fr))",
-                lg: "repeat(auto-fit, minmax(180px, 1fr))",
+                sm: `repeat(${smallGridColumns}, minmax(0, 1fr))`,
+                md: `repeat(${mediumGridColumns}, minmax(0, 1fr))`,
+                xl: `repeat(${largeGridColumns}, minmax(0, 1fr))`,
               },
-              gridAutoRows: "minmax(0, 1fr)",
+              gridAutoRows: "minmax(160px, 1fr)",
               alignItems: "stretch",
+              alignContent: "stretch",
               overflow: "hidden",
             }}
           >
-            {gridParticipants.map((participant) => (
+            {enrichedParticipants.map((participant) => (
               <Box key={participant.id} sx={{ minHeight: 0 }}>
-                <VideoTile participant={participant} isPinned={false} onPin={() => setPinnedId(participant.id)} />
+                <VideoTile participant={participant} />
               </Box>
             ))}
           </Box>
-        </Stack>
+        </Box>
 
         <Stack
           direction={{ xs: "column", md: "row" }}
@@ -551,9 +644,8 @@ function RoomPage() {
               startIcon={isMicEnabled ? <MicRoundedIcon /> : <MicOffRoundedIcon />}
               onClick={handleToggleMic}
               size="small"
-              sx={{ minHeight: 38, color: isMicEnabled ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
+              sx={{display: "flex", justifyContent: "center", minHeight: 38, color: isMicEnabled ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
             >
-              {isMicEnabled ? "Mute" : "Unmute"}
             </Button>
             <Button
               variant={isCameraEnabled ? "contained" : "outlined"}
@@ -561,9 +653,8 @@ function RoomPage() {
               startIcon={isCameraEnabled ? <VideocamRoundedIcon /> : <VideocamOffRoundedIcon />}
               onClick={handleToggleCamera}
               size="small"
-              sx={{ minHeight: 38, color: isCameraEnabled ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
+              sx={{display: "flex", justifyContent: "center", minHeight: 38, color: isCameraEnabled ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
             >
-              {isCameraEnabled ? "Stop video" : "Start video"}
             </Button>
             <Button
               variant={isRecording ? "contained" : "outlined"}
@@ -631,20 +722,31 @@ function RoomPage() {
               </Stack>
               <Chip label={sidePanelMode === "participants" ? `${enrichedParticipants.length} live` : `${messages.length} msgs`} color="secondary" size="small" />
             </Stack>
+            <Box sx={{ p: 1.5, borderRadius: 3, bgcolor: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)" }}>
+              <Stack spacing={0.5}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {meeting?.title || "Meeting details"}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Created by {meeting?.createdBy?.name || "Unknown"}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {formatDateTime(meeting?.startTime)} to {formatDateTime(meeting?.endTime)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {enrichedParticipants.length} live now / {storedParticipantCount} total joined
+                </Typography>
+              </Stack>
+            </Box>
             <Divider />
             {sidePanelMode === "participants" ? (
               <List disablePadding>
                 {enrichedParticipants.map((participant) => (
                   <ListItem
                     key={participant.id}
-                    secondaryAction={
-                      <IconButton edge="end" onClick={() => setPinnedId(participant.id)}>
-                        <PushPinRoundedIcon color={participant.id === pinnedId ? "primary" : "inherit"} />
-                      </IconButton>
-                    }
                     sx={{
                       mb: 1,
-                      borderRadius: 3,
+                      borderRadius: 1,
                       bgcolor: "rgba(255,255,255,0.72)",
                       border: "1px solid rgba(15,23,42,0.08)",
                     }}

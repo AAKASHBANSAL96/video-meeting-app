@@ -28,25 +28,45 @@ export const theme = createTheme({
     fontFamily: '"DM Sans", sans-serif',
     h1: {
       fontFamily: '"Space Grotesk", sans-serif',
-      fontWeight: 700,
-      fontSize: "clamp(2.8rem, 7vw, 5.8rem)",
-      lineHeight: 0.95,
-      letterSpacing: "-0.06em",
+      fontWeight: 600,
+      fontSize: "2.5rem",
+      lineHeight: 1.1,
+      letterSpacing: 0,
+    },
+    h3: {
+      fontFamily: '"Space Grotesk", sans-serif',
+      fontWeight: 600,
+      fontSize: "1.75rem",
+      lineHeight: 1.2,
+      letterSpacing: 0,
     },
     h4: {
       fontFamily: '"Space Grotesk", sans-serif',
-      fontWeight: 700,
+      fontWeight: 600,
+      fontSize: "1.5rem",
+      letterSpacing: 0,
     },
     h5: {
       fontFamily: '"Space Grotesk", sans-serif',
-      fontWeight: 700,
+      fontWeight: 600,
+      fontSize: "1.25rem",
+      letterSpacing: 0,
     },
     h6: {
       fontFamily: '"Space Grotesk", sans-serif',
-      fontWeight: 700,
+      fontWeight: 600,
+      fontSize: "1rem",
+      letterSpacing: 0,
+    },
+    body1: {
+      fontSize: "0.95rem",
+    },
+    body2: {
+      fontSize: "0.85rem",
     },
     button: {
-      fontWeight: 700,
+      fontSize: "0.875rem",
+      fontWeight: 600,
       textTransform: "none",
     },
   },
@@ -57,9 +77,9 @@ export const theme = createTheme({
       },
       styleOverrides: {
         root: {
-          borderRadius: 16,
-          paddingInline: 18,
-          paddingBlock: 12,
+          borderRadius: 8,
+          paddingInline: 14,
+          paddingBlock: 8,
         },
       },
     },
@@ -71,7 +91,7 @@ export const theme = createTheme({
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
-          borderRadius: 16,
+          borderRadius: 8,
           backgroundColor: "rgba(255,255,255,0.85)",
         },
       },
@@ -79,7 +99,9 @@ export const theme = createTheme({
     MuiChip: {
       styleOverrides: {
         root: {
-          borderRadius: 999,
+          borderRadius: 8,
+          fontSize: "0.8rem",
+          fontWeight: 600,
         },
       },
     },

@@ -15,7 +15,7 @@ function AppShell({ children }) {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", py: { xs: 2, md: 3 } }}>
+    <Box sx={{ minHeight: "100vh", py: { xs: 1.5, md: 2.5 } }}>
       <Container maxWidth="lg">
         <Stack
           direction={{ xs: "column", md: "row" }}
@@ -23,9 +23,9 @@ function AppShell({ children }) {
           alignItems={{ xs: "flex-start", md: "center" }}
           spacing={2}
           sx={{
-            mb: 4,
-            p: 2,
-            borderRadius: 4,
+            mb: 2.5,
+            p: 1.5,
+            borderRadius: 1,
             backdropFilter: "blur(12px)",
             backgroundColor: "rgba(255,255,255,0.72)",
             border: "1px solid rgba(15, 23, 42, 0.08)",
@@ -37,7 +37,7 @@ function AppShell({ children }) {
               sx={{
                 width: 46,
                 height: 46,
-                borderRadius: 3,
+                borderRadius: 1,
                 display: "grid",
                 placeItems: "center",
                 color: "common.white",
@@ -47,11 +47,11 @@ function AppShell({ children }) {
               <VideocamRoundedIcon />
             </Box>
             <Box>
-              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                 Video Meet
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                React, Redux Persist, MUI and MongoDB auth
+                Secure meetings and account sync
               </Typography>
             </Box>
           </Stack>

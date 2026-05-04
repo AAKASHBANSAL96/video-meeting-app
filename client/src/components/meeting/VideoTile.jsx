@@ -1,8 +1,7 @@
 import { useEffect, useRef } from "react";
-import { Avatar, Box, Chip, IconButton, Stack, Typography } from "@mui/material";
+import { Avatar, Box, Chip, Stack } from "@mui/material";
 import MicOffRoundedIcon from "@mui/icons-material/MicOffRounded";
 import MicRoundedIcon from "@mui/icons-material/MicRounded";
-import PushPinRoundedIcon from "@mui/icons-material/PushPinRounded";
 import VideocamOffRoundedIcon from "@mui/icons-material/VideocamOffRounded";
 
 function getInitials(name = "") {
@@ -19,7 +18,7 @@ function getInitials(name = "") {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-function VideoTile({ participant, isPinned, onPin }) {
+function VideoTile({ participant }) {
   const showVideo = participant.videoEnabled && Boolean(participant.stream);
   const localVideoRef = useRef(null);
 
@@ -53,7 +52,7 @@ function VideoTile({ participant, isPinned, onPin }) {
           showVideo
             ? "linear-gradient(180deg, rgba(15,23,42,0.08), rgba(15,23,42,0.44))"
             : "radial-gradient(circle at top, rgba(217,93,57,0.42), transparent 32%), linear-gradient(160deg, #132238, #1f3b52 48%, #244d56 100%)",
-        boxShadow: isPinned ? "0 24px 70px rgba(15,23,42,0.30)" : "0 16px 40px rgba(15,23,42,0.18)",
+        boxShadow: "0 16px 40px rgba(15,23,42,0.18)",
       }}
     >
       {showVideo ? (
@@ -69,7 +68,7 @@ function VideoTile({ participant, isPinned, onPin }) {
             display: "block",
             objectFit: "cover",
             backgroundColor: "#06111f",
-            transform: "none",
+            transform: participant.isSelf ? "scaleX(-1)" : "none",
           }}
         />
       ) : (
@@ -81,9 +80,9 @@ function VideoTile({ participant, isPinned, onPin }) {
         >
           <Avatar
             sx={{
-              width: isPinned ? 112 : 84,
-              height: isPinned ? 112 : 84,
-              fontSize: isPinned ? "2rem" : "1.6rem",
+              width: 84,
+              height: 84,
+              fontSize: "1.6rem",
               fontWeight: 700,
               color: "#132238",
               bgcolor: "#f4efe6",
@@ -136,25 +135,7 @@ function VideoTile({ participant, isPinned, onPin }) {
           />
         </Stack>
 
-        <Stack direction="row" spacing={1} alignItems="center">
-          {isPinned ? (
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.72)", fontWeight: 700 }}>
-              Pinned
-            </Typography>
-          ) : null}
-          <IconButton
-            onClick={onPin}
-            sx={{
-              color: "white",
-              bgcolor: isPinned ? "rgba(217,93,57,0.86)" : "rgba(255,255,255,0.12)",
-              "&:hover": {
-                bgcolor: isPinned ? "rgba(217,93,57,1)" : "rgba(255,255,255,0.18)",
-              },
-            }}
-          >
-            <PushPinRoundedIcon />
-          </IconButton>
-        </Stack>
+        <Box />
       </Stack>
     </Box>
   );

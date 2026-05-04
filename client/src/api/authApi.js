@@ -13,3 +13,14 @@ export const getCurrentUserRequest = (token) =>
     },
   });
 export const getGoogleAvailabilityRequest = () => api.get("/auth/google/available");
+
+export const createMeetingRequest = (payload, token) =>
+  api.post("/meetings", payload, {
+    headers: token
+      ? {
+          Authorization: `Bearer ${token}`,
+        }
+      : undefined,
+  });
+
+export const getMeetingRequest = (roomId) => api.get(`/meetings/${roomId}`);

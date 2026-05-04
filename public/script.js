@@ -268,7 +268,6 @@ const handleMicrophone = () => {
 
     node.children[0].classList.remove("fa-microphone-slash");
     node.children[0].classList.add("fa-microphone");
-    node.children[1].innerHTML = "Mute";
   }
 };
 
