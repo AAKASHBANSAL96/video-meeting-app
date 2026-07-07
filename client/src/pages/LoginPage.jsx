@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Alert, Box, Button, CircularProgress, Divider, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Button, CircularProgress, Divider, Stack, TextField, Typography } from "@mui/material";
 import GoogleIcon from "@mui/icons-material/Google";
 import LoginRoundedIcon from "@mui/icons-material/LoginRounded";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
 import AuthCard from "../components/AuthCard";
+import AuthLayout from "../components/AuthLayout";
 import { clearAuthError, fetchGoogleAvailability, loginUser } from "../features/auth/authSlice";
 
 function LoginPage() {
@@ -45,10 +46,10 @@ function LoginPage() {
   };
 
   return (
-    <Box sx={{ maxWidth: 520, mx: "auto" }}>
+    <AuthLayout>
       <AuthCard
         title="Welcome back"
-        subtitle="Use your email and password to continue into Video Meet."
+        subtitle="Use your email and password to continue into MeetNow."
         accent="secondary.main"
       >
         <Stack component="form" spacing={2} onSubmit={handleSubmit}>
@@ -94,7 +95,7 @@ function LoginPage() {
           </Typography>
         </Stack>
       </AuthCard>
-    </Box>
+    </AuthLayout>
   );
 }
 

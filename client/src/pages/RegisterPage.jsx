@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Alert, Box, Button, CircularProgress, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Button, CircularProgress, Stack, TextField, Typography } from "@mui/material";
 import PersonAddAltRoundedIcon from "@mui/icons-material/PersonAddAltRounded";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
 import AuthCard from "../components/AuthCard";
+import AuthLayout from "../components/AuthLayout";
 import { clearAuthError, registerUser } from "../features/auth/authSlice";
 
 function RegisterPage() {
@@ -41,10 +42,10 @@ function RegisterPage() {
   };
 
   return (
-    <Box sx={{ maxWidth: 520, mx: "auto" }}>
+    <AuthLayout>
       <AuthCard
         title="Create your account"
-        subtitle="Register with your name, email and password. Your data will be stored in MongoDB."
+        subtitle="Register with your name, email and password. Your data will be stored securely."
       >
         <Stack component="form" spacing={2} onSubmit={handleSubmit}>
           {error ? (
@@ -72,7 +73,7 @@ function RegisterPage() {
           </Typography>
         </Stack>
       </AuthCard>
-    </Box>
+    </AuthLayout>
   );
 }
 

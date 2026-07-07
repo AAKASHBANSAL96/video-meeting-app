@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { Alert, Box, CircularProgress, Stack, Typography } from "@mui/material";
+import { Alert, CircularProgress, Paper, Stack, Typography } from "@mui/material";
 import { useDispatch } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import AuthLayout from "../components/AuthLayout";
 import { setCredentials } from "../features/auth/authSlice";
 
 function AuthSuccessPage() {
@@ -30,17 +31,20 @@ function AuthSuccessPage() {
   }, [dispatch, location.search, navigate]);
 
   return (
-    <Box sx={{ minHeight: "50vh", display: "grid", placeItems: "center" }}>
-      <Stack spacing={2} alignItems="center">
-        <CircularProgress color="secondary" />
-        <Typography variant="h5" sx={{ fontWeight: 700 }}>
-          Finalizing Google sign-in
-        </Typography>
-        <Alert severity="info" sx={{ borderRadius: 3 }}>
-          Your session is being stored and you will be redirected automatically.
-        </Alert>
-      </Stack>
-    </Box>
+    <AuthLayout>
+      <Paper
+        elevation={0}
+        sx={{ p: 4, borderRadius: 5, bgcolor: "background.paper", border: "1px solid rgba(255,255,255,0.08)" }}
+      >
+        <Stack spacing={2} alignItems="center">
+          <CircularProgress color="secondary" />
+          <Typography variant="h5">Finalizing Google sign-in</Typography>
+          <Alert severity="info" sx={{ borderRadius: 3, width: "100%" }}>
+            Your session is being stored and you will be redirected automatically.
+          </Alert>
+        </Stack>
+      </Paper>
+    </AuthLayout>
   );
 }
 

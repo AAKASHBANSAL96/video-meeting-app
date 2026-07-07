@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Avatar,
+  AvatarGroup,
   Box,
   Button,
   Chip,
@@ -13,63 +14,71 @@ import {
   Divider,
   Drawer,
   IconButton,
+  InputAdornment,
   InputBase,
   List,
   ListItem,
   ListItemAvatar,
   ListItemText,
+  Menu,
+  MenuItem,
+  Popover,
   Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
+import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
 import CallEndRoundedIcon from "@mui/icons-material/CallEndRounded";
 import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import EmojiEmotionsRoundedIcon from "@mui/icons-material/EmojiEmotionsRounded";
+import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
 import MicOffRoundedIcon from "@mui/icons-material/MicOffRounded";
 import MicRoundedIcon from "@mui/icons-material/MicRounded";
+import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
 import RadioButtonCheckedRoundedIcon from "@mui/icons-material/RadioButtonCheckedRounded";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import ViewSidebarRoundedIcon from "@mui/icons-material/ViewSidebarRounded";
+import StopScreenShareRoundedIcon from "@mui/icons-material/StopScreenShareRounded";
+import ScreenShareRoundedIcon from "@mui/icons-material/ScreenShareRounded";
+import ViewCarouselRoundedIcon from "@mui/icons-material/ViewCarouselRounded";
 import VideocamOffRoundedIcon from "@mui/icons-material/VideocamOffRounded";
 import VideocamRoundedIcon from "@mui/icons-material/VideocamRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { Peer } from "peerjs";
 import { io } from "socket.io-client";
 import { useNavigate, useParams } from "react-router-dom";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 
 import { getMeetingRequest } from "../api/authApi";
+import Logo from "../components/Logo";
 import VideoTile from "../components/meeting/VideoTile";
+import { addRecording, upsertMeetingRecord } from "../features/meetings/meetingsSlice";
+import { formatDateTime, getInitials } from "../utils/format";
 
-function getInitials(name = "") {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+const REACTION_EMOJIS = ["👍", "❤️", "😂", "🎉", "👏"];
 
-  if (parts.length === 0) {
-    return "GU";
-  }
-
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
-function formatDateTime(value) {
-  if (!value) {
-    return "Not set";
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+function formatElapsed(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (value) => String(value).padStart(2, "0");
+  return hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
 
 function RoomPage() {
   const { roomId } = useParams();
   const navigate = useNavigate();
+  const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up("sm"));
 
   const [localStream, setLocalStream] = useState(null);
   const [peerId, setPeerId] = useState("");
@@ -87,6 +96,14 @@ function RoomPage() {
   const [meeting, setMeeting] = useState(null);
   const [meetingError, setMeetingError] = useState("");
   const [isVerifyingMeeting, setIsVerifyingMeeting] = useState(true);
+  const [layoutMode, setLayoutMode] = useState("grid");
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [participantSearch, setParticipantSearch] = useState("");
+  const [selfReaction, setSelfReaction] = useState(null);
+  const [reactionAnchorEl, setReactionAnchorEl] = useState(null);
+  const [moreMenuAnchorEl, setMoreMenuAnchorEl] = useState(null);
+  const [mobileMoreAnchorEl, setMobileMoreAnchorEl] = useState(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const socketRef = useRef(null);
   const peerRef = useRef(null);
@@ -95,6 +112,8 @@ function RoomPage() {
   const leavingRef = useRef(false);
   const mediaRecorderRef = useRef(null);
   const recordingStreamRef = useRef(null);
+  const screenStreamRef = useRef(null);
+  const reactionTimeoutRef = useRef(null);
 
   const defaultServerUrl = window.location.port === "5173" ? "http://localhost:3030" : window.location.origin;
   const rawServerUrl = import.meta.env.VITE_SERVER_URL || defaultServerUrl;
@@ -116,6 +135,18 @@ function RoomPage() {
 
         setMeeting(meetingResponse.data.meeting);
         setIsVerifyingMeeting(false);
+
+        dispatch(
+          upsertMeetingRecord({
+            roomId,
+            title: meetingResponse.data.meeting?.title,
+            startTime: meetingResponse.data.meeting?.startTime,
+            endTime: meetingResponse.data.meeting?.endTime,
+            createdByName: meetingResponse.data.meeting?.createdBy?.name,
+            role: meetingResponse.data.meeting?.createdBy?.name === user?.name ? "host" : "guest",
+            joinedAt: new Date().toISOString(),
+          })
+        );
 
         const stream = await navigator.mediaDevices.getUserMedia({
           video: true,
@@ -281,10 +312,13 @@ function RoomPage() {
       callsRef.current = {};
       mediaRecorderRef.current?.stop?.();
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+      clearTimeout(reactionTimeoutRef.current);
       socketRef.current?.disconnect();
       peerRef.current?.destroy();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meetingName, roomId, serverUrl.hostname, serverUrl.origin, serverUrl.port, serverUrl.protocol]);
 
   useEffect(() => {
@@ -316,6 +350,14 @@ function RoomPage() {
     };
   }, []);
 
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setElapsedSeconds((current) => current + 1);
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   const enrichedParticipants = useMemo(() => {
     const mappedParticipants = participants.map((participant) => ({
       id: participant.id,
@@ -342,11 +384,22 @@ function RoomPage() {
     return mappedParticipants;
   }, [isCameraEnabled, isMicEnabled, localStream, meetingName, participantStreams, participants, peerId]);
 
+  const filteredParticipants = useMemo(() => {
+    if (!participantSearch.trim()) {
+      return enrichedParticipants;
+    }
+    const query = participantSearch.trim().toLowerCase();
+    return enrichedParticipants.filter((participant) => participant.name.toLowerCase().includes(query));
+  }, [enrichedParticipants, participantSearch]);
+
   const participantCount = Math.max(enrichedParticipants.length, 1);
   const smallGridColumns = Math.min(participantCount, 2);
   const mediumGridColumns = Math.min(participantCount, 3);
   const largeGridColumns = Math.min(participantCount, 4);
   const storedParticipantCount = meeting?.participantCount || 0;
+
+  const speakerParticipant = enrichedParticipants.find((participant) => !participant.isSelf) || enrichedParticipants[0];
+  const thumbnailParticipants = enrichedParticipants.filter((participant) => participant.id !== speakerParticipant?.id);
 
   const handleToggleMic = () => {
     const audioTrack = localStreamRef.current?.getAudioTracks()[0];
@@ -386,6 +439,8 @@ function RoomPage() {
 
   const handleCopyRoomId = async () => {
     await navigator.clipboard.writeText(roomId);
+    setMoreMenuAnchorEl(null);
+    setMobileMoreAnchorEl(null);
   };
 
   const handleOpenParticipants = () => {
@@ -435,15 +490,26 @@ function RoomPage() {
       mediaRecorder.onstop = () => {
         const blob = new Blob(chunks, { type: "video/webm" });
         const url = URL.createObjectURL(blob);
+        const filename = `meeting-${roomId}.webm`;
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = `meeting-${roomId}.webm`;
+        anchor.download = filename;
         anchor.click();
         URL.revokeObjectURL(url);
         recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
         recordingStreamRef.current = null;
         mediaRecorderRef.current = null;
         setIsRecording(false);
+
+        dispatch(
+          addRecording({
+            id: `${Date.now()}`,
+            title: meeting?.title || "Meeting recording",
+            roomId,
+            filename,
+            createdAt: new Date().toISOString(),
+          })
+        );
       };
 
       displayStream.getVideoTracks()[0].onended = () => {
@@ -457,6 +523,55 @@ function RoomPage() {
     }
   };
 
+  const restoreCameraTrack = () => {
+    const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
+
+    if (cameraTrack) {
+      Object.values(callsRef.current).forEach((call) => {
+        const sender = call.peerConnection?.getSenders?.().find((item) => item.track && item.track.kind === "video");
+        sender?.replaceTrack(cameraTrack);
+      });
+    }
+  };
+
+  const handleToggleScreenShare = async () => {
+    if (isScreenSharing) {
+      screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+      screenStreamRef.current = null;
+      restoreCameraTrack();
+      setIsScreenSharing(false);
+      return;
+    }
+
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      screenStreamRef.current = screenStream;
+      const screenTrack = screenStream.getVideoTracks()[0];
+
+      Object.values(callsRef.current).forEach((call) => {
+        const sender = call.peerConnection?.getSenders?.().find((item) => item.track && item.track.kind === "video");
+        sender?.replaceTrack(screenTrack);
+      });
+
+      screenTrack.onended = () => {
+        screenStreamRef.current = null;
+        restoreCameraTrack();
+        setIsScreenSharing(false);
+      };
+
+      setIsScreenSharing(true);
+    } catch (_error) {
+      setIsScreenSharing(false);
+    }
+  };
+
+  const handleSendReaction = (emoji) => {
+    clearTimeout(reactionTimeoutRef.current);
+    setSelfReaction(emoji);
+    setReactionAnchorEl(null);
+    reactionTimeoutRef.current = setTimeout(() => setSelfReaction(null), 1400);
+  };
+
   const handleLeaveMeeting = () => {
     leavingRef.current = true;
     setIsLeaveDialogOpen(false);
@@ -465,15 +580,7 @@ function RoomPage() {
 
   if (isVerifyingMeeting) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "grid",
-          placeItems: "center",
-          background: "linear-gradient(180deg, #07111e 0%, #0f172a 100%)",
-          color: "white",
-        }}
-      >
+      <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", bgcolor: "#0b1220", color: "white" }}>
         <Stack spacing={2} alignItems="center">
           <CircularProgress color="secondary" />
           <Typography variant="h6">Verifying meeting ID</Typography>
@@ -484,15 +591,7 @@ function RoomPage() {
 
   if (meetingError && !localStream) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "grid",
-          placeItems: "center",
-          p: 2,
-          background: "linear-gradient(180deg, #07111e 0%, #0f172a 100%)",
-        }}
-      >
+      <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", p: 2, bgcolor: "#0b1220" }}>
         <Stack spacing={2} sx={{ width: "min(520px, 100%)" }}>
           <Alert severity="error" sx={{ borderRadius: 3 }}>
             {meetingError || "Meeting ID is not valid."}
@@ -505,187 +604,347 @@ function RoomPage() {
     );
   }
 
+  const renderVideoArea = () => {
+    if (layoutMode === "speaker" && speakerParticipant) {
+      return (
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.25} sx={{ flex: 1, minHeight: 0 }}>
+          <Box sx={{ flex: 1, minHeight: 0 }}>
+            <VideoTile
+              participant={speakerParticipant}
+              isPresenting={isScreenSharing && speakerParticipant.isSelf}
+              reaction={speakerParticipant.isSelf ? selfReaction : null}
+              highlight
+            />
+          </Box>
+          {thumbnailParticipants.length > 0 ? (
+            <Stack
+              direction={{ xs: "row", md: "column" }}
+              spacing={1}
+              sx={{
+                width: { xs: "100%", md: 168 },
+                height: { xs: 108, md: "100%" },
+                flexShrink: 0,
+                overflow: "auto",
+              }}
+            >
+              {thumbnailParticipants.map((participant) => (
+                <Box key={participant.id} sx={{ minWidth: { xs: 148, md: "auto" }, height: { xs: "100%", md: 118 }, flexShrink: 0 }}>
+                  <VideoTile
+                    participant={participant}
+                    isPresenting={isScreenSharing && participant.isSelf}
+                    reaction={participant.isSelf ? selfReaction : null}
+                  />
+                </Box>
+              ))}
+            </Stack>
+          ) : null}
+        </Stack>
+      );
+    }
+
+    return (
+      <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+        <Box
+          sx={{
+            height: "100%",
+            minHeight: 0,
+            display: "grid",
+            gap: 1.25,
+            gridTemplateColumns: {
+              xs: "repeat(1, minmax(0, 1fr))",
+              sm: `repeat(${smallGridColumns}, minmax(0, 1fr))`,
+              md: `repeat(${mediumGridColumns}, minmax(0, 1fr))`,
+              xl: `repeat(${largeGridColumns}, minmax(0, 1fr))`,
+            },
+            gridAutoRows: "minmax(150px, 1fr)",
+            alignItems: "stretch",
+            alignContent: "stretch",
+            overflow: "auto",
+          }}
+        >
+          {enrichedParticipants.map((participant) => (
+            <Box key={participant.id} sx={{ minHeight: 0 }}>
+              <VideoTile
+                participant={participant}
+                isPresenting={isScreenSharing && participant.isSelf}
+                reaction={participant.isSelf ? selfReaction : null}
+              />
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    );
+  };
+
   return (
     <Box
       sx={{
-        height: "100vh",
-        p: { xs: 1.25, md: 1.75 },
+        height: "100dvh",
+        p: { xs: 1, md: 1.5 },
         overflow: "hidden",
         background:
-          "radial-gradient(circle at top left, rgba(42,157,143,0.18), transparent 18%), radial-gradient(circle at bottom right, rgba(217,93,57,0.18), transparent 22%), linear-gradient(180deg, #07111e 0%, #0f1d31 48%, #0f172a 100%)",
+          "radial-gradient(circle at top left, rgba(99,102,241,0.16), transparent 20%), radial-gradient(circle at bottom right, rgba(139,92,246,0.14), transparent 22%), linear-gradient(180deg, #080d18 0%, #0f1626 48%, #0b1220 100%)",
       }}
     >
-      <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
+      <Stack spacing={1.25} sx={{ height: "100%", minHeight: 0 }}>
         <Stack
           direction={{ xs: "column", lg: "row" }}
           justifyContent="space-between"
           alignItems={{ xs: "stretch", lg: "center" }}
           spacing={1.25}
           sx={{
-            px: 1.25,
-            py: 1,
+            px: { xs: 1.25, sm: 1.75 },
+            py: 1.1,
             flexShrink: 0,
-            borderRadius: 4,
-            bgcolor: "rgba(255,255,255,0.06)",
+            borderRadius: 3,
+            bgcolor: "rgba(255,255,255,0.05)",
             border: "1px solid rgba(255,255,255,0.08)",
             backdropFilter: "blur(12px)",
           }}
         >
-          <Stack spacing={0.4}>
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.68)", textTransform: "uppercase", letterSpacing: "0.12em" }}>
-              {meeting?.title || "Meeting Room"}
-            </Typography>
-            <Typography variant="body2" sx={{ color: "white", fontWeight: 700, fontSize: "0.92rem" }}>
-              {roomId}
-            </Typography>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ color: "rgba(255,255,255,0.72)" }}>
-              <Typography variant="caption">By {meeting?.createdBy?.name || "Unknown"}</Typography>
-              <Typography variant="caption">
-                {formatDateTime(meeting?.startTime)} to {formatDateTime(meeting?.endTime)}
-              </Typography>
-              <Typography variant="caption">
-                {enrichedParticipants.length} live / {storedParticipantCount} total participants
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
+            <Box sx={{ display: { xs: "none", sm: "block" } }}>
+              <Logo size={34} showText={false} />
+            </Box>
+            <Stack spacing={0.3} sx={{ minWidth: 0 }}>
+              <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+                <Typography variant="body1" sx={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {meeting?.title || "Meeting Room"}
+                </Typography>
+                <Chip
+                  size="small"
+                  label="Live"
+                  icon={<RadioButtonCheckedRoundedIcon sx={{ fontSize: 12 }} />}
+                  sx={{ bgcolor: "error.main", color: "#fff", height: 22, "& .MuiChip-icon": { color: "#fff" } }}
+                />
+                <Chip
+                  size="small"
+                  icon={<AccessTimeRoundedIcon sx={{ fontSize: 14 }} />}
+                  label={formatElapsed(elapsedSeconds)}
+                  sx={{ bgcolor: "rgba(255,255,255,0.08)", color: "#fff", height: 22 }}
+                />
+              </Stack>
+              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                ID: {roomId} • {enrichedParticipants.length} live / {storedParticipantCount} total
               </Typography>
             </Stack>
           </Stack>
 
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={0.9}>
-            <Chip size="small" label={meetingName} sx={{ color: "white", bgcolor: "rgba(255,255,255,0.10)" }} />
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<ContentCopyRoundedIcon />}
-              onClick={handleCopyRoomId}
+          <Stack direction="row" spacing={1} alignItems="center" justifyContent={{ xs: "space-between", lg: "flex-end" }}>
+            <Tooltip title="Participants">
+              <Stack
+                direction="row"
+                spacing={0.75}
+                alignItems="center"
+                onClick={handleOpenParticipants}
+                sx={{ cursor: "pointer", px: 1, py: 0.5, borderRadius: 999, bgcolor: "rgba(255,255,255,0.06)" }}
+              >
+                <AvatarGroup max={4} sx={{ "& .MuiAvatar-root": { width: 24, height: 24, fontSize: 11, border: "2px solid #10131f" } }}>
+                  {enrichedParticipants.map((participant) => (
+                    <Avatar key={participant.id} sx={{ bgcolor: "primary.main" }}>
+                      {getInitials(participant.name)}
+                    </Avatar>
+                  ))}
+                </AvatarGroup>
+                <Typography variant="caption" sx={{ color: "#fff", fontWeight: 700, pr: 0.5 }}>
+                  {enrichedParticipants.length}
+                </Typography>
+              </Stack>
+            </Tooltip>
+
+            <ToggleButtonGroup
               size="small"
-              sx={{ minHeight: 34, px: 1.25, borderColor: "rgba(255,255,255,0.18)", color: "white" }}
+              value={layoutMode}
+              exclusive
+              onChange={(_event, value) => value && setLayoutMode(value)}
+              sx={{
+                bgcolor: "rgba(255,255,255,0.06)",
+                "& .MuiToggleButton-root": { color: "rgba(255,255,255,0.7)", border: "none", px: 1.25 },
+                "& .Mui-selected": { bgcolor: "primary.main !important", color: "#fff !important" },
+              }}
             >
-              Copy ID
-            </Button>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<PeopleAltRoundedIcon />}
-              onClick={handleOpenParticipants}
+              <ToggleButton value="grid" aria-label="Grid view">
+                <Tooltip title="Grid view">
+                  <GridViewRoundedIcon fontSize="small" />
+                </Tooltip>
+              </ToggleButton>
+              <ToggleButton value="speaker" aria-label="Speaker view">
+                <Tooltip title="Speaker view">
+                  <ViewCarouselRoundedIcon fontSize="small" />
+                </Tooltip>
+              </ToggleButton>
+            </ToggleButtonGroup>
+
+            <IconButton
               size="small"
-              sx={{ minHeight: 34, px: 1.25, borderColor: "rgba(255,255,255,0.18)", color: "white" }}
+              onClick={(event) => setMoreMenuAnchorEl(event.currentTarget)}
+              sx={{ color: "#fff", bgcolor: "rgba(255,255,255,0.06)" }}
             >
-              People ({enrichedParticipants.length})
-            </Button>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<ChatBubbleOutlineRoundedIcon />}
-              onClick={handleOpenChat}
-              size="small"
-              sx={{ minHeight: 34, px: 1.25, borderColor: "rgba(255,255,255,0.18)", color: "white" }}
-            >
-              Chat
-            </Button>
+              <MoreHorizRoundedIcon fontSize="small" />
+            </IconButton>
+            <Menu anchorEl={moreMenuAnchorEl} open={Boolean(moreMenuAnchorEl)} onClose={() => setMoreMenuAnchorEl(null)}>
+              <MenuItem onClick={handleCopyRoomId}>
+                <ContentCopyRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> Copy meeting ID
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setMoreMenuAnchorEl(null);
+                  handleOpenChat();
+                }}
+              >
+                <ChatBubbleOutlineRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> Open chat
+              </MenuItem>
+            </Menu>
           </Stack>
         </Stack>
 
         {permissionError ? (
-          <Alert severity="error" sx={{ borderRadius: 4 }}>
+          <Alert severity="error" sx={{ borderRadius: 3 }}>
             {permissionError}
           </Alert>
         ) : null}
 
         {meetingError ? (
-          <Alert severity="error" sx={{ borderRadius: 4 }}>
+          <Alert severity="error" sx={{ borderRadius: 3 }}>
             {meetingError}
           </Alert>
         ) : null}
 
-        <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-          <Box
-            sx={{
-              height: "100%",
-              minHeight: 0,
-              display: "grid",
-              gap: 1.5,
-              gridTemplateColumns: {
-                xs: "repeat(1, minmax(0, 1fr))",
-                sm: `repeat(${smallGridColumns}, minmax(0, 1fr))`,
-                md: `repeat(${mediumGridColumns}, minmax(0, 1fr))`,
-                xl: `repeat(${largeGridColumns}, minmax(0, 1fr))`,
-              },
-              gridAutoRows: "minmax(160px, 1fr)",
-              alignItems: "stretch",
-              alignContent: "stretch",
-              overflow: "hidden",
-            }}
+        {isScreenSharing ? (
+          <Alert
+            severity="info"
+            icon={<ScreenShareRoundedIcon fontSize="small" />}
+            sx={{ borderRadius: 3, bgcolor: "rgba(99,102,241,0.16)", color: "#fff" }}
+            action={
+              <Button size="small" color="inherit" onClick={handleToggleScreenShare}>
+                Stop presenting
+              </Button>
+            }
           >
-            {enrichedParticipants.map((participant) => (
-              <Box key={participant.id} sx={{ minHeight: 0 }}>
-                <VideoTile participant={participant} />
-              </Box>
-            ))}
-          </Box>
-        </Box>
+            You are presenting your screen to everyone in this meeting.
+          </Alert>
+        ) : null}
+
+        {renderVideoArea()}
 
         <Stack
-          direction={{ xs: "column", md: "row" }}
+          direction="row"
           justifyContent="space-between"
-          spacing={1.25}
+          alignItems="center"
+          spacing={1}
           sx={{
-            px: 1.25,
+            px: { xs: 1, sm: 1.5 },
             py: 1,
             flexShrink: 0,
-            borderRadius: 4,
-            bgcolor: "rgba(255,255,255,0.06)",
+            borderRadius: 3,
+            bgcolor: "rgba(255,255,255,0.05)",
             border: "1px solid rgba(255,255,255,0.08)",
             backdropFilter: "blur(12px)",
+            overflowX: "auto",
           }}
         >
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-            <Button
-              variant={isMicEnabled ? "contained" : "outlined"}
-              color={isMicEnabled ? "secondary" : "inherit"}
-              startIcon={isMicEnabled ? <MicRoundedIcon /> : <MicOffRoundedIcon />}
+          <Stack direction="row" spacing={{ xs: 0.5, sm: 1 }} alignItems="center">
+            <ControlButton
+              active={isMicEnabled}
+              activeColor="secondary"
+              icon={isMicEnabled ? MicRoundedIcon : MicOffRoundedIcon}
+              label="Mic"
               onClick={handleToggleMic}
-              size="small"
-              sx={{display: "flex", justifyContent: "center", minHeight: 38, color: isMicEnabled ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
-            >
-            </Button>
-            <Button
-              variant={isCameraEnabled ? "contained" : "outlined"}
-              color={isCameraEnabled ? "primary" : "inherit"}
-              startIcon={isCameraEnabled ? <VideocamRoundedIcon /> : <VideocamOffRoundedIcon />}
+            />
+            <ControlButton
+              active={isCameraEnabled}
+              activeColor="primary"
+              icon={isCameraEnabled ? VideocamRoundedIcon : VideocamOffRoundedIcon}
+              label="Camera"
               onClick={handleToggleCamera}
-              size="small"
-              sx={{display: "flex", justifyContent: "center", minHeight: 38, color: isCameraEnabled ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
+            />
+
+            {isDesktop ? (
+              <>
+                <ControlButton
+                  active={isScreenSharing}
+                  activeColor="secondary"
+                  icon={isScreenSharing ? StopScreenShareRoundedIcon : ScreenShareRoundedIcon}
+                  label="Screen"
+                  onClick={handleToggleScreenShare}
+                />
+                <ControlButton
+                  active={isRecording}
+                  activeColor="error"
+                  icon={RadioButtonCheckedRoundedIcon}
+                  label={isRecording ? "Stop rec" : "Record"}
+                  onClick={handleToggleRecording}
+                />
+                <ControlButton icon={PeopleAltRoundedIcon} label="Participants" badge={enrichedParticipants.length} onClick={handleOpenParticipants} />
+              </>
+            ) : null}
+
+            <ControlButton icon={ChatBubbleOutlineRoundedIcon} label="Chat" badge={messages.length || undefined} onClick={handleOpenChat} />
+
+            {isDesktop ? (
+              <ControlButton icon={EmojiEmotionsRoundedIcon} label="Reactions" onClick={(event) => setReactionAnchorEl(event.currentTarget)} />
+            ) : null}
+
+            <ControlButton
+              icon={MoreHorizRoundedIcon}
+              label="More"
+              onClick={(event) => (isDesktop ? setMoreMenuAnchorEl(event.currentTarget) : setMobileMoreAnchorEl(event.currentTarget))}
+            />
+
+            <Menu anchorEl={mobileMoreAnchorEl} open={Boolean(mobileMoreAnchorEl)} onClose={() => setMobileMoreAnchorEl(null)}>
+              <MenuItem
+                onClick={() => {
+                  setMobileMoreAnchorEl(null);
+                  handleToggleScreenShare();
+                }}
+              >
+                {isScreenSharing ? <StopScreenShareRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> : <ScreenShareRoundedIcon fontSize="small" sx={{ mr: 1.25 }} />}
+                {isScreenSharing ? "Stop screen share" : "Share screen"}
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setMobileMoreAnchorEl(null);
+                  handleToggleRecording();
+                }}
+              >
+                <RadioButtonCheckedRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> {isRecording ? "Stop recording" : "Start recording"}
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setMobileMoreAnchorEl(null);
+                  handleOpenParticipants();
+                }}
+              >
+                <PeopleAltRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> Participants ({enrichedParticipants.length})
+              </MenuItem>
+              <MenuItem
+                onClick={(event) => {
+                  setMobileMoreAnchorEl(null);
+                  setReactionAnchorEl(event.currentTarget);
+                }}
+              >
+                <EmojiEmotionsRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> Send reaction
+              </MenuItem>
+              <MenuItem onClick={handleCopyRoomId}>
+                <ContentCopyRoundedIcon fontSize="small" sx={{ mr: 1.25 }} /> Copy meeting ID
+              </MenuItem>
+            </Menu>
+
+            <Popover
+              open={Boolean(reactionAnchorEl)}
+              anchorEl={reactionAnchorEl}
+              onClose={() => setReactionAnchorEl(null)}
+              anchorOrigin={{ vertical: "top", horizontal: "center" }}
+              transformOrigin={{ vertical: "bottom", horizontal: "center" }}
             >
-            </Button>
-            <Button
-              variant={isRecording ? "contained" : "outlined"}
-              color={isRecording ? "error" : "inherit"}
-              startIcon={<RadioButtonCheckedRoundedIcon />}
-              onClick={handleToggleRecording}
-              size="small"
-              sx={{ minHeight: 38, color: isRecording ? undefined : "white", borderColor: "rgba(255,255,255,0.18)" }}
-            >
-              {isRecording ? "Stop rec" : "Record"}
-            </Button>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<ChatBubbleOutlineRoundedIcon />}
-              onClick={handleOpenChat}
-              size="small"
-              sx={{ minHeight: 38, color: "white", borderColor: "rgba(255,255,255,0.18)" }}
-            >
-              Chat
-            </Button>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<ViewSidebarRoundedIcon />}
-              onClick={handleOpenParticipants}
-              size="small"
-              sx={{ minHeight: 38, color: "white", borderColor: "rgba(255,255,255,0.18)" }}
-            >
-              Side panel
-            </Button>
+              <Stack direction="row" spacing={0.5} sx={{ p: 1 }}>
+                {REACTION_EMOJIS.map((emoji) => (
+                  <IconButton key={emoji} onClick={() => handleSendReaction(emoji)} sx={{ fontSize: 22 }}>
+                    {emoji}
+                  </IconButton>
+                ))}
+              </Stack>
+            </Popover>
           </Stack>
 
           <Button
@@ -694,23 +953,16 @@ function RoomPage() {
             startIcon={<CallEndRoundedIcon />}
             onClick={() => setIsLeaveDialogOpen(true)}
             size="small"
-            sx={{ minHeight: 38, alignSelf: { xs: "stretch", md: "center" } }}
+            sx={{ minHeight: 40, px: { xs: 1.5, sm: 2.5 }, flexShrink: 0 }}
           >
-            Leave meeting
+            <Box sx={{ display: { xs: "none", sm: "inline" } }}>Leave meeting</Box>
           </Button>
         </Stack>
       </Stack>
 
       <Drawer anchor="right" open={isParticipantsOpen} onClose={() => setIsParticipantsOpen(false)}>
-        <Box
-          sx={{
-            width: { xs: 300, sm: 360 },
-            height: "100%",
-            p: 2,
-            background: "linear-gradient(180deg, #fffdf9 0%, #f5eee5 100%)",
-          }}
-        >
-          <Stack spacing={2}>
+        <Box sx={{ width: { xs: 300, sm: 380 }, height: "100%", p: 2, bgcolor: "background.paper" }}>
+          <Stack spacing={2} sx={{ height: "100%" }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
               <Stack direction="row" spacing={1}>
                 <Button size="small" variant={sidePanelMode === "participants" ? "contained" : "outlined"} onClick={() => setSidePanelMode("participants")}>
@@ -722,7 +974,8 @@ function RoomPage() {
               </Stack>
               <Chip label={sidePanelMode === "participants" ? `${enrichedParticipants.length} live` : `${messages.length} msgs`} color="secondary" size="small" />
             </Stack>
-            <Box sx={{ p: 1.5, borderRadius: 3, bgcolor: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)" }}>
+
+            <Box sx={{ p: 1.5, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
               <Stack spacing={0.5}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
                   {meeting?.title || "Meeting details"}
@@ -733,38 +986,56 @@ function RoomPage() {
                 <Typography variant="caption" color="text.secondary">
                   {formatDateTime(meeting?.startTime)} to {formatDateTime(meeting?.endTime)}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {enrichedParticipants.length} live now / {storedParticipantCount} total joined
-                </Typography>
               </Stack>
             </Box>
-            <Divider />
+
+            <Divider sx={{ borderColor: "rgba(255,255,255,0.08)" }} />
+
             {sidePanelMode === "participants" ? (
-              <List disablePadding>
-                {enrichedParticipants.map((participant) => (
-                  <ListItem
-                    key={participant.id}
-                    sx={{
-                      mb: 1,
-                      borderRadius: 1,
-                      bgcolor: "rgba(255,255,255,0.72)",
-                      border: "1px solid rgba(15,23,42,0.08)",
-                    }}
-                  >
-                    <ListItemAvatar>
-                      <Avatar sx={{ bgcolor: participant.videoEnabled ? "secondary.main" : "primary.main" }}>
-                        {getInitials(participant.name)}
-                      </Avatar>
-                    </ListItemAvatar>
-                    <ListItemText
-                      primary={`${participant.name}${participant.isSelf ? " (You)" : ""}`}
-                      secondary={`${participant.audioEnabled ? "Mic on" : "Muted"} • ${participant.videoEnabled ? "Camera on" : "Camera off"}`}
-                    />
-                  </ListItem>
-                ))}
-              </List>
+              <Stack spacing={1.5} sx={{ minHeight: 0, flex: 1 }}>
+                <TextField
+                  size="small"
+                  placeholder="Search participants..."
+                  value={participantSearch}
+                  onChange={(event) => setParticipantSearch(event.target.value)}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchRoundedIcon fontSize="small" />
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+                <List disablePadding sx={{ overflowY: "auto" }}>
+                  {filteredParticipants.map((participant) => (
+                    <ListItem
+                      key={participant.id}
+                      sx={{ mb: 1, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                    >
+                      <ListItemAvatar>
+                        <Avatar sx={{ bgcolor: participant.videoEnabled ? "secondary.main" : "primary.main" }}>{getInitials(participant.name)}</Avatar>
+                      </ListItemAvatar>
+                      <ListItemText
+                        primary={
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                              {participant.name}
+                              {participant.isSelf ? " (You)" : ""}
+                            </Typography>
+                            {meeting?.createdBy?.name === participant.name ? <Chip size="small" label="Host" color="primary" sx={{ height: 18, fontSize: 10 }} /> : null}
+                          </Stack>
+                        }
+                        secondary={`${participant.audioEnabled ? "Mic on" : "Muted"} • ${participant.videoEnabled ? "Camera on" : "Camera off"}`}
+                      />
+                    </ListItem>
+                  ))}
+                </List>
+                <Button variant="outlined" startIcon={<PeopleAltRoundedIcon />} onClick={handleCopyRoomId}>
+                  Invite people
+                </Button>
+              </Stack>
             ) : (
-              <Stack spacing={1.5} sx={{ minHeight: 0, height: "calc(100vh - 160px)" }}>
+              <Stack spacing={1.5} sx={{ minHeight: 0, flex: 1 }}>
                 <Stack spacing={1} sx={{ flex: 1, overflowY: "auto", pr: 0.5 }}>
                   {messages.length === 0 ? (
                     <Alert severity="info" sx={{ borderRadius: 3 }}>
@@ -779,8 +1050,8 @@ function RoomPage() {
                           maxWidth: "85%",
                           p: 1.25,
                           borderRadius: 3,
-                          bgcolor: message.isSelf ? "rgba(42,157,143,0.16)" : "rgba(255,255,255,0.72)",
-                          border: "1px solid rgba(15,23,42,0.08)",
+                          bgcolor: message.isSelf ? "rgba(99,102,241,0.18)" : "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.08)",
                         }}
                       >
                         <Typography variant="caption" sx={{ fontWeight: 700, color: "text.secondary" }}>
@@ -791,7 +1062,7 @@ function RoomPage() {
                     ))
                   )}
                 </Stack>
-                <Stack direction="row" spacing={1} sx={{ p: 1, borderRadius: 3, bgcolor: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)" }}>
+                <Stack direction="row" spacing={1} sx={{ p: 1, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
                   <InputBase
                     value={chatInput}
                     onChange={(event) => setChatInput(event.target.value)}
@@ -802,7 +1073,7 @@ function RoomPage() {
                       }
                     }}
                     placeholder="Type a message"
-                    sx={{ flex: 1 }}
+                    sx={{ flex: 1, color: "text.primary" }}
                   />
                   <IconButton color="primary" onClick={handleSendMessage}>
                     <SendRoundedIcon />
@@ -832,6 +1103,38 @@ function RoomPage() {
         </DialogActions>
       </Dialog>
     </Box>
+  );
+}
+
+function ControlButton({ icon: Icon, label, onClick, active, activeColor = "primary", badge }) {
+  return (
+    <Stack alignItems="center" spacing={0.4}>
+      <Box sx={{ position: "relative" }}>
+        <IconButton
+          onClick={onClick}
+          sx={{
+            width: { xs: 40, sm: 44 },
+            height: { xs: 40, sm: 44 },
+            color: active === false ? "#fff" : active ? "#fff" : "rgba(255,255,255,0.85)",
+            bgcolor: active ? `${activeColor}.main` : "rgba(255,255,255,0.08)",
+            "&:hover": { bgcolor: active ? `${activeColor}.dark` : "rgba(255,255,255,0.14)" },
+          }}
+        >
+          <Icon fontSize="small" />
+        </IconButton>
+        {badge ? (
+          <Chip
+            label={badge}
+            size="small"
+            color="secondary"
+            sx={{ position: "absolute", top: -6, right: -6, height: 18, fontSize: 10, "& .MuiChip-label": { px: 0.6 } }}
+          />
+        ) : null}
+      </Box>
+      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)", display: { xs: "none", sm: "block" }, fontSize: 10 }}>
+        {label}
+      </Typography>
+    </Stack>
   );
 }
 
